@@ -5,132 +5,90 @@ import { rest } from 'msw';
 import { setupServer } from 'msw/node';
 import App from '../App';
 
-// Mock server to intercept API requests
+const TODOS = [
+  { id: 1, title: 'Buy milk', description: null, completed: false, priority: 'High',   due_date: null,         created_at: '2024-01-01T00:00:00Z' },
+  { id: 2, title: 'Walk dog', description: null, completed: false, priority: 'Medium', due_date: '2030-06-01', created_at: '2024-01-02T00:00:00Z' },
+];
+
 const server = setupServer(
-  // GET /api/items handler
-  rest.get('/api/items', (req, res, ctx) => {
-    return res(
-      ctx.status(200),
-      ctx.json([
-        { id: 1, name: 'Test Item 1', created_at: '2023-01-01T00:00:00.000Z' },
-        { id: 2, name: 'Test Item 2', created_at: '2023-01-02T00:00:00.000Z' },
-      ])
-    );
-  }),
-  
-  // POST /api/items handler
-  rest.post('/api/items', (req, res, ctx) => {
-    const { name } = req.body;
-    
-    if (!name || name.trim() === '') {
-      return res(
-        ctx.status(400),
-        ctx.json({ error: 'Item name is required' })
-      );
+  rest.get('/api/todos', (req, res, ctx) =>
+    res(ctx.status(200), ctx.json(TODOS))
+  ),
+  rest.post('/api/todos', (req, res, ctx) => {
+    const { title } = req.body;
+    if (!title || title.trim() === '') {
+      return res(ctx.status(400), ctx.json({ error: 'Todo title is required' }));
     }
-    
     return res(
       ctx.status(201),
       ctx.json({
-        id: 3,
-        name,
-        created_at: new Date().toISOString(),
+        id:          99,
+        title,
+        description: null,
+        completed:   false,
+        priority:    'Medium',
+        due_date:    null,
+        created_at:  new Date().toISOString(),
       })
     );
-  })
+  }),
+  rest.put('/api/todos/:id', (req, res, ctx) =>
+    res(ctx.status(200), ctx.json({ ...req.body, id: parseInt(req.params.id) }))
+  ),
+  rest.delete('/api/todos/:id', (req, res, ctx) =>
+    res(ctx.status(200), ctx.json({ message: 'Todo deleted successfully', id: parseInt(req.params.id) }))
+  ),
 );
 
-// Setup and teardown for the mock server
 beforeAll(() => server.listen());
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 describe('App Component', () => {
   test('renders the header', async () => {
-    await act(async () => {
-      render(<App />);
-    });
-    expect(screen.getByText('React Frontend with Node Backend')).toBeInTheDocument();
-    expect(screen.getByText('Connected to in-memory database')).toBeInTheDocument();
+    await act(async () => { render(<App />); });
+    expect(screen.getByText('TODO')).toBeInTheDocument();
   });
 
-  test('loads and displays items', async () => {
-    await act(async () => {
-      render(<App />);
-    });
-    
-    // Initially shows loading state
-    expect(screen.getByText('Loading data...')).toBeInTheDocument();
-    
-    // Wait for items to load
+  test('loads and displays todos', async () => {
+    await act(async () => { render(<App />); });
     await waitFor(() => {
-      expect(screen.getByText('Test Item 1')).toBeInTheDocument();
-      expect(screen.getByText('Test Item 2')).toBeInTheDocument();
+      expect(screen.getByText('Buy milk')).toBeInTheDocument();
+      expect(screen.getByText('Walk dog')).toBeInTheDocument();
     });
   });
 
-  test('adds a new item', async () => {
+  test('adds a new todo', async () => {
     const user = userEvent.setup();
-    
-    await act(async () => {
-      render(<App />);
-    });
-    
-    // Wait for items to load
+    await act(async () => { render(<App />); });
+    await waitFor(() => expect(screen.getByText('Buy milk')).toBeInTheDocument());
+
+    const input = screen.getByLabelText(/New task/i);
+    await act(async () => { await user.type(input, 'New Task'); });
+
+    const submitButton = screen.getByRole('button', { name: /Add Task/i });
+    await act(async () => { await user.click(submitButton); });
+
+    await waitFor(() => expect(screen.getByText('New Task')).toBeInTheDocument());
+  });
+
+  test('shows error when API fails', async () => {
+    server.use(
+      rest.get('/api/todos', (req, res, ctx) => res(ctx.status(500)))
+    );
+    await act(async () => { render(<App />); });
     await waitFor(() => {
-      expect(screen.queryByText('Loading data...')).not.toBeInTheDocument();
-    });
-    
-    // Fill in the form and submit
-    const input = screen.getByPlaceholderText('Enter item name');
-    await act(async () => {
-      await user.type(input, 'New Test Item');
-    });
-    
-    const submitButton = screen.getByText('Add Item');
-    await act(async () => {
-      await user.click(submitButton);
-    });
-    
-    // Check that the new item appears
-    await waitFor(() => {
-      expect(screen.getByText('New Test Item')).toBeInTheDocument();
+      expect(screen.getByText(/Could not load tasks/i)).toBeInTheDocument();
     });
   });
 
-  test('handles API error', async () => {
-    // Override the default handler to simulate an error
+  test('shows empty state when no todos match filter', async () => {
     server.use(
-      rest.get('/api/items', (req, res, ctx) => {
-        return res(ctx.status(500));
-      })
+      rest.get('/api/todos', (req, res, ctx) => res(ctx.status(200), ctx.json([])))
     );
-    
-    await act(async () => {
-      render(<App />);
-    });
-    
-    // Wait for error message
+    await act(async () => { render(<App />); });
     await waitFor(() => {
-      expect(screen.getByText(/Failed to fetch data/)).toBeInTheDocument();
-    });
-  });
-
-  test('shows empty state when no items', async () => {
-    // Override the default handler to return empty array
-    server.use(
-      rest.get('/api/items', (req, res, ctx) => {
-        return res(ctx.status(200), ctx.json([]));
-      })
-    );
-    
-    await act(async () => {
-      render(<App />);
-    });
-    
-    // Wait for empty state message
-    await waitFor(() => {
-      expect(screen.getByText('No items found. Add some!')).toBeInTheDocument();
+      expect(screen.getByText(/No tasks here/i)).toBeInTheDocument();
     });
   });
 });

@@ -1,18 +1,16 @@
 const request = require('supertest');
 const { app, db } = require('../src/app');
 
-// Close the database connection after all tests
 afterAll(() => {
-  if (db) {
-    db.close();
-  }
+  if (db) db.close();
 });
 
-// Test helpers
-const createItem = async (name = 'Temp Item to Delete') => {
+// Helper: create a todo and assert success
+const createTodo = async (overrides = {}) => {
+  const payload = { title: 'Test Todo', priority: 'Medium', ...overrides };
   const response = await request(app)
-    .post('/api/items')
-    .send({ name })
+    .post('/api/todos')
+    .send(payload)
     .set('Accept', 'application/json');
 
   expect(response.status).toBe(201);
@@ -21,82 +19,171 @@ const createItem = async (name = 'Temp Item to Delete') => {
 };
 
 describe('API Endpoints', () => {
-  describe('GET /api/items', () => {
-    it('should return all items', async () => {
-      const response = await request(app).get('/api/items');
-
+  describe('GET /', () => {
+    it('should return health check', async () => {
+      const response = await request(app).get('/');
       expect(response.status).toBe(200);
-      expect(Array.isArray(response.body)).toBe(true);
-      expect(response.body.length).toBeGreaterThan(0);
-
-      // Check if items have the expected structure
-      const item = response.body[0];
-      expect(item).toHaveProperty('id');
-      expect(item).toHaveProperty('name');
-      expect(item).toHaveProperty('created_at');
+      expect(response.body).toHaveProperty('status', 'ok');
     });
   });
 
-  describe('POST /api/items', () => {
-    it('should create a new item', async () => {
-      const newItem = { name: 'Test Item' };
+  describe('GET /api/todos', () => {
+    it('should return an array of todos', async () => {
+      const response = await request(app).get('/api/todos');
+      expect(response.status).toBe(200);
+      expect(Array.isArray(response.body)).toBe(true);
+    });
+
+    it('returned todos should have the expected fields', async () => {
+      await createTodo({ title: 'Field check todo' });
+      const response = await request(app).get('/api/todos');
+      const todo = response.body[0];
+      expect(todo).toHaveProperty('id');
+      expect(todo).toHaveProperty('title');
+      expect(todo).toHaveProperty('description');
+      expect(todo).toHaveProperty('completed');
+      expect(todo).toHaveProperty('priority');
+      expect(todo).toHaveProperty('due_date');
+      expect(todo).toHaveProperty('created_at');
+    });
+  });
+
+  describe('POST /api/todos', () => {
+    it('should create a new todo with defaults', async () => {
       const response = await request(app)
-        .post('/api/items')
-        .send(newItem)
+        .post('/api/todos')
+        .send({ title: 'My Todo' })
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(201);
-      expect(response.body).toHaveProperty('id');
-      expect(response.body.name).toBe(newItem.name);
-      expect(response.body).toHaveProperty('created_at');
+      expect(response.body.title).toBe('My Todo');
+      expect(response.body.priority).toBe('Medium');
+      expect(response.body.completed).toBe(false);
     });
 
-    it('should return 400 if name is missing', async () => {
+    it('should create a todo with all fields', async () => {
+      const payload = {
+        title:       'Full Todo',
+        description: 'A description',
+        priority:    'High',
+        due_date:    '2030-12-31',
+      };
       const response = await request(app)
-        .post('/api/items')
+        .post('/api/todos')
+        .send(payload)
+        .set('Accept', 'application/json');
+
+      expect(response.status).toBe(201);
+      expect(response.body.title).toBe('Full Todo');
+      expect(response.body.description).toBe('A description');
+      expect(response.body.priority).toBe('High');
+      expect(response.body.due_date).toBe('2030-12-31');
+    });
+
+    it('should return 400 if title is missing', async () => {
+      const response = await request(app)
+        .post('/api/todos')
         .send({})
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(400);
-      expect(response.body).toHaveProperty('error');
-      expect(response.body.error).toBe('Item name is required');
+      expect(response.body).toHaveProperty('error', 'Todo title is required');
     });
 
-    it('should return 400 if name is empty', async () => {
+    it('should return 400 if title is empty', async () => {
       const response = await request(app)
-        .post('/api/items')
-        .send({ name: '' })
+        .post('/api/todos')
+        .send({ title: '   ' })
+        .set('Accept', 'application/json');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toHaveProperty('error', 'Todo title is required');
+    });
+
+    it('should return 400 for an invalid priority', async () => {
+      const response = await request(app)
+        .post('/api/todos')
+        .send({ title: 'Bad priority', priority: 'Urgent' })
+        .set('Accept', 'application/json');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toHaveProperty('error', 'Priority must be Low, Medium, or High');
+    });
+
+    it('should return 400 for an invalid due_date format', async () => {
+      const response = await request(app)
+        .post('/api/todos')
+        .send({ title: 'Bad date', due_date: 'not-a-date' })
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(400);
       expect(response.body).toHaveProperty('error');
-      expect(response.body.error).toBe('Item name is required');
     });
   });
 
-  describe('DELETE /api/items/:id', () => {
-    it('should delete an existing item', async () => {
-      const item = await createItem('Item To Be Deleted');
+  describe('PUT /api/todos/:id', () => {
+    it('should update a todo', async () => {
+      const todo = await createTodo({ title: 'Original Title' });
+      const response = await request(app)
+        .put(`/api/todos/${todo.id}`)
+        .send({ title: 'Updated Title', priority: 'High', completed: true })
+        .set('Accept', 'application/json');
 
-      const deleteResponse = await request(app).delete(`/api/items/${item.id}`);
-      expect(deleteResponse.status).toBe(200);
-      expect(deleteResponse.body).toEqual({ message: 'Item deleted successfully', id: item.id });
-
-      const deleteAgain = await request(app).delete(`/api/items/${item.id}`);
-      expect(deleteAgain.status).toBe(404);
-      expect(deleteAgain.body).toHaveProperty('error', 'Item not found');
+      expect(response.status).toBe(200);
+      expect(response.body.title).toBe('Updated Title');
+      expect(response.body.priority).toBe('High');
+      expect(response.body.completed).toBe(true);
     });
 
-    it('should return 404 when item does not exist', async () => {
-      const response = await request(app).delete('/api/items/999999');
+    it('should return 404 for unknown id', async () => {
+      const response = await request(app)
+        .put('/api/todos/999999')
+        .send({ title: 'Ghost' })
+        .set('Accept', 'application/json');
+
       expect(response.status).toBe(404);
-      expect(response.body).toHaveProperty('error', 'Item not found');
+      expect(response.body).toHaveProperty('error', 'Todo not found');
     });
 
     it('should return 400 for invalid id', async () => {
-      const response = await request(app).delete('/api/items/abc');
+      const response = await request(app)
+        .put('/api/todos/abc')
+        .send({ title: 'Bad id' })
+        .set('Accept', 'application/json');
+
       expect(response.status).toBe(400);
-      expect(response.body).toHaveProperty('error', 'Valid item ID is required');
+      expect(response.body).toHaveProperty('error', 'Valid todo ID is required');
+    });
+  });
+
+  describe('DELETE /api/todos/:id', () => {
+    it('should delete an existing todo', async () => {
+      const todo = await createTodo({ title: 'To Be Deleted' });
+      const response = await request(app).delete(`/api/todos/${todo.id}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ message: 'Todo deleted successfully', id: todo.id });
+    });
+
+    it('should return 404 when deleting the same todo again', async () => {
+      const todo = await createTodo({ title: 'Delete Twice' });
+      await request(app).delete(`/api/todos/${todo.id}`);
+      const response = await request(app).delete(`/api/todos/${todo.id}`);
+
+      expect(response.status).toBe(404);
+      expect(response.body).toHaveProperty('error', 'Todo not found');
+    });
+
+    it('should return 404 for unknown id', async () => {
+      const response = await request(app).delete('/api/todos/999999');
+      expect(response.status).toBe(404);
+      expect(response.body).toHaveProperty('error', 'Todo not found');
+    });
+
+    it('should return 400 for invalid id', async () => {
+      const response = await request(app).delete('/api/todos/abc');
+      expect(response.status).toBe(400);
+      expect(response.body).toHaveProperty('error', 'Valid todo ID is required');
     });
   });
 });
