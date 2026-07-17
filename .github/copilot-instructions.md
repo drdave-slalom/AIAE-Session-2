@@ -12,3 +12,4 @@ The project documentation will be built during the bootcamp sessions.
 - [Functional Requirements](../docs/functional-requirements.md) - Core functional requirements for the TODO app
 - [UI Guidelines](../docs/ui-guidelines.md) - UI guidelines including component library, color palette, and styling conventions
 - [Testing Guidelines](../docs/testing-guidelines.md) - Testing principles, frameworks, file conventions, and best practices
+- [Coding Guidelines](../docs/coding-guidelines.md) - Coding style, formatting, naming conventions, and quality principles
